@@ -9,10 +9,16 @@ llm = ChatGoogleGenerativeAI(
     model = "gemini-3.5-flash-lite"
 )
 
-def build_agent(checkpointer):
+def build_agent(checkpointer, tools):
     agent = create_agent(
         model = llm, 
-        system_prompt = "You are any helpful AI assistent",
+        tools = tools,
+        system_prompt = """You are a helpful AI assistant.
+
+        You have access to tools that can help you answer questions.
+        Use them whenever they are relevant.
+
+        Do not invent tool results.""",
         middleware = [
             SummarizationMiddleware(
                 model = llm,

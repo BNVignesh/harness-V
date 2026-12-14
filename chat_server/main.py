@@ -13,6 +13,9 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from agent import build_agent
 from database import init_db, save_messages, get_thread_messages
 
+from tooling.catelog import build_tool_registry 
+from routes.tools import router as tools_router
+
 
 BASE_DIR = Path(__file__).resolve().parent
 CHECKPOINT_DB_PATH = BASE_DIR / "checkpoints.db"
@@ -28,7 +31,16 @@ async def lifespan(app: FastAPI):
         
         await checkpointer.setup()
 
-        app.state.agent = build_agent(checkpointer)
+        tool_registry = build_tool_registry()
+
+        app.state.tool_registry = tool_registry
+        app.state.checkpointer = checkpointer
+        app.state.agent_factory = build_agent
+
+        app.state.agent = build_agent(
+            checkpointer,
+            tool_registry.get_enabled_tools()    
+        )
 
         yield
 
@@ -46,6 +58,8 @@ app.add_middleware(
 class Response(BaseModel):
     message : str
     thread_id : str
+
+app.include_router(tools_router)
 
 @app.post("/chat")
 async def chat(request: Response):
