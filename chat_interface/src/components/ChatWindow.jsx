@@ -57,7 +57,7 @@ function ChatWindow(){
         try{
             console.log(message)
             console.log(thread_id)
-            const response = await fetch(`${API_URL}/chat`, {
+            const response = await fetch(`${API_URL}/chat/`, {
                 method: "POST",
                 headers: {
                     "content-type": "application/json"
