@@ -10,7 +10,8 @@ function ChatWindow(){
     const [thread_id] = useState(()=>{
         let thread_id = localStorage.getItem("thread_id")
         if(!thread_id){
-            thread_id = localStorage.setItem("thread_id", crypto.randomUUID())
+            thread_id = crypto.randomUUID()
+            thread_id = localStorage.setItem("thread_id", thread_id)
         }
         
         return thread_id;
@@ -20,14 +21,14 @@ function ChatWindow(){
         async function load_messages(){
             const response = await fetch(`${API_URL}/threads/${thread_id}/messages`)
 
-            if(!response){
+            if(!response.ok){
                 throw new Error("Failed to fetch response")
             }
 
             const data = await response.json()
 
             setMessages(data.messages.map((msg)=>({
-                role: msg.role === "assistent" ? "AI" : msg.role,
+                role: msg.role === "assistant" ? "AI" : msg.role,
                 content: msg.content 
             })));
         }
@@ -139,7 +140,7 @@ function ChatWindow(){
                             </div>)
                 })}
 
-                {loading && <p>Assistent is thinking ...</p>}
+                {loading && <p>Assistant is thinking ...</p>}
             </div>
 
             <form onSubmit={sendMessage}>

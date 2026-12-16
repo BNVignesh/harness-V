@@ -5,6 +5,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from database import save_messages
+from .stream_event import process_langgraph_events
 
 router = APIRouter(
     prefix= "/chat",
@@ -25,61 +26,46 @@ async def chat(request: ChatRequest, http_request: Request):
     await save_messages(request.thread_id, "user", request.message)
 
     async def generate():
-        assitent_parts = []
+        assitant_parts = []
 
         try:
-            async for chunk, metadata in http_request.app.state.agent.astream({
+            async for event in http_request.app.state.agent.astream({
                 "messages":[
                     {
                         "role":"user",
                         "content": request.message
                     }
                 ]
-            }, config = config, stream_mode = "messages"):
+            }, config = config, stream_mode = ['messages', 'updates'], version = 'v2'):
 
-                if metadata.get("langgraph_node") != "model":
-                    continue
+                app_events = process_langgraph_events(event)
 
-                content = chunk.content
+                for app_event in app_events:
 
-                token_text = ""
+                    if app_event['type'] == 'token':
+                        assitant_parts.append(app_event['content'])
 
-                if isinstance(content, str):
-                    token_text = content
+                    yield(f"data: {json.dumps(app_event)}\n\n")
 
-                if isinstance(content, list):
-                    token_text = "".join(
-                        block["text"]
-
-                        for block in content
-                        if isinstance(block, dict) and isinstance(block.get('text'), str)
-                    )
-
-                if token_text:
-                    assitent_parts.append(token_text)
-
-                    yield(
-                        f"data: {json.dumps({
-                            'type': 'token',
-                            'content': token_text
-                        })}\n\n"
-                    )
-            assistent_response = "".join(assitent_parts)
-
-            if assistent_response:
+            assistant_response = "".join(assitant_parts)
+            if assistant_response:
                 await save_messages(
                     request.thread_id,
-                    "assistent",
-                    assistent_response
+                    "assistant",
+                    assistant_response
                 )
 
             yield f"data: {json.dumps({'type': 'done'})}\n\n"
 
         except Exception as e :
-            yield f"data: {json.dumps({
-                'type': 'error',
-                'content': str(e)
-            })}\n\n"
+            print(f"Chat Streaming error : {e}")
+
+            yield(
+                f"data: {json.dumps({
+                    'type': 'error',
+                    'content': "an error occured whild processing your message"
+                })}\n\n"
+            )
 
     return StreamingResponse(
         generate(), 

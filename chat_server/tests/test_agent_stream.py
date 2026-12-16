@@ -7,6 +7,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from agent import build_agent
 from tooling.catelog import build_tool_registry
+from routes.stream_event import process_langgraph_events
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -48,27 +49,38 @@ async def main():
             version="v2"
         ):
 
-            print("\n" + "=" * 60)
-            print("EVENT TYPE:", event["type"])
-            print("=" * 60)
+            # print("\n" + "=" * 60)
+            # print("EVENT TYPE:", event["type"])
+            # print("=" * 60)
 
-            if event["type"] == "messages":
-                message, metadata = event["data"]
+            # if event["type"] == "messages":
+            #     message, metadata = event["data"]
 
-                print("NODE:", metadata.get("langgraph_node"))
-                print("MESSAGE CLASS:", type(message).__name__)
-                print("CONTENT:")
-                pprint(message.content)
+            #     print("NODE:", metadata.get("langgraph_node"))
+            #     print("MESSAGE CLASS:", type(message).__name__)
+            #     print("CONTENT:")
+            #     pprint(message.content)
 
-                print("TOOL CALLS:")
-                pprint(getattr(message, "tool_calls", None))
+            #     print("TOOL CALLS:")
+            #     pprint(getattr(message, "tool_calls", None))
 
-                print("TOOL CALL CHUNKS:")
-                pprint(getattr(message, "tool_call_chunks", None))
+            #     print("TOOL CALL CHUNKS:")
+            #     pprint(getattr(message, "tool_call_chunks", None))
 
-            elif event["type"] == "updates":
-                print("GRAPH UPDATE:")
-                pprint(event["data"])
+            # elif event["type"] == "updates":
+            #     print("GRAPH UPDATE:")
+            #     pprint(event["data"])
+
+
+            print("\nLANGGRAPH_EVENT:")
+            pprint(event)
+
+            app_events = process_langgraph_events(event)
+
+            print("\nAPPLICATOIN EVENTS:")
+
+            for app_event in app_events:
+                pprint(app_event)
 
 
 if __name__ == "__main__":
