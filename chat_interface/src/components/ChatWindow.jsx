@@ -8,33 +8,127 @@ function ChatWindow(){
     const [input, setInput] = useState("")
 
     const [thread_id] = useState(()=>{
-        let thread_id = localStorage.getItem("thread_id")
-        if(!thread_id){
-            thread_id = crypto.randomUUID()
-            thread_id = localStorage.setItem("thread_id", thread_id)
+        let id = localStorage.getItem("thread_id")
+        if(!id){
+            id = crypto.randomUUID()
+            localStorage.setItem("thread_id", id)
         }
         
-        return thread_id;
+        return id;
     })
     
     useEffect(()=>{
         async function load_messages(){
-            const response = await fetch(`${API_URL}/threads/${thread_id}/messages`)
+            try{
 
-            if(!response.ok){
-                throw new Error("Failed to fetch response")
+            
+                const response = await fetch(`${API_URL}/threads/${thread_id}/messages`)
+
+                if(!response.ok){
+                    throw new Error("Failed to fetch response")
+                }
+
+                const data = await response.json()
+
+                setMessages(data.messages.map((msg)=>({
+                    role: msg.role === "assistant" ? "AI" : msg.role,
+                    content: msg.content,
+                    toolEvents: [] 
+                })));
+            }catch (error){
+                console.error(error)
             }
-
-            const data = await response.json()
-
-            setMessages(data.messages.map((msg)=>({
-                role: msg.role === "assistant" ? "AI" : msg.role,
-                content: msg.content 
-            })));
         }
 
         load_messages()
     }, [thread_id])
+
+
+    //update the most recent assistent message
+    function updateLastAssistent(updater){
+        setMessages((prev)=>{
+            let updated = [...prev]
+            let index = updated.length - 1
+            
+            if(index < 0 || updated[index].role !== "AI"){
+                return prev
+            }
+            updated[index] = updater(updated[index])
+            
+            return updated
+        })
+    }
+
+    //Process application level events from backend
+    function handleEvent(data){
+        if(data.type === 'token'){
+            updateLastAssistent((msg)=>({
+                ...msg,
+                content: msg.content + data.content
+            }))
+        }else if(data.type === 'tool_start'){
+            updateLastAssistent((msg)=>({
+                ...msg,
+                toolEvents:[
+                    ...msg.toolEvents,
+                    {
+                        ...data,
+                        status: "running"
+                    }
+                ]
+            }));
+        }else if(data.type === 'tool_end'){
+            updateLastAssistent((msg)=>({
+                ...msg,
+                toolEvents: msg.toolEvents.map((tool)=>
+                    tool.tool_call_id === data.tool_call_id
+                    ? {
+                        ...tool,
+                        status: "completed",
+                        output: data.output
+                    } : tool
+                )
+            }))
+        } else if (data.type === 'tool_error'){
+            updateLastAssistent((msg)=>({
+                ...msg,
+                toolEvents: msg.toolEvents.map((tool)=>
+                    tool.tool_call_id === data.tool_call_id
+                    ? {
+                        ...tool,
+                        status: "error",
+                        error: data.error
+                    }: tool
+                )
+            }))
+        }else if (data.type === "done"){
+            updateLastAssistent((msg)=>({
+                ...msg,
+                status: "completed"
+            }))
+        }else if(data.type === "error"){
+            throw new Error(data.content)
+        }
+
+    }
+
+    function processSSEFrames(buffer){
+        const events = buffer.split(/\r?\n\r?\n/);
+        const remainingBuffer = events.pop() ?? "";
+
+        
+        for(const event of events){
+            const dataline = event.split(/\r?\n/).find((line)=> line.startsWith("data:"));
+
+            if(!dataline) continue;
+
+            const data = JSON.parse(dataline.slice(5).trim())
+
+            handleEvent(data)
+        }
+
+        return remainingBuffer
+    }
 
 
     async function sendMessage(e) {
@@ -49,15 +143,17 @@ function ChatWindow(){
 
         setMessages((prev)=>[
             ...prev,
-           {"role": "user", "content": message},
-           {"role": "AI", "content": ""}
+           {role: "user", content: message},
+            {    role: "AI", 
+                content: "",
+                toolEvents: [],
+                status: "streaming"
+            }   
         ])     
 
         //console.log(messages)
 
         try{
-            console.log(message)
-            console.log(thread_id)
             const response = await fetch(`${API_URL}/chat/`, {
                 method: "POST",
                 headers: {
@@ -78,9 +174,7 @@ function ChatWindow(){
             }
 
             const reader = response.body.getReader()
-            const decoder = new TextDecoder()
-
-
+            const decoder = new TextDecoder()   
 
             let buffer = "";
 
@@ -90,41 +184,21 @@ function ChatWindow(){
                 if(done) break;
 
                 buffer += decoder.decode(value,{stream:true})
-
-                const events = buffer.split("\n\n")
-                buffer = events.pop() ?? "";
-
-                for(const event of events){
-                    const dataline = event.split("\n").find((line)=> line.startsWith("data:"));
-
-                    if(!dataline) continue;
-
-                    const data = JSON.parse(dataline.slice(5).trim())
-
-                    if(data.type === "token"){
-                        setMessages((prev)=>{
-                            const updated = [...prev]
-                            const lastmessage = updated[updated.length - 1]
-
-                            updated[updated.length - 1] = {
-                                ...lastmessage, 
-                                content: lastmessage.content + data.content
-                            }
-
-                            return updated;
-                        })
-                        console.log(messages)
-                    }
-                    if(data.type === "error"){
-                        throw new Error(data.content)
-                    }
-                }
-
-
+                buffer = processSSEFrames(buffer)               
+                
             }
 
+            buffer += decoder.decode()
+            buffer = processSSEFrames(buffer)
+
         }catch(error){
-            console.error(error)
+            console.error("Chat error: ", error)
+
+            updateLastAssistent((msg)=>({
+                ...msg,
+                status: "error",
+                error: error.message
+            }))
         }finally{
             setLoading(false)
         }
@@ -136,9 +210,30 @@ function ChatWindow(){
                 {messages.map((msg, index)=>{
                     return (<div key = {index} className= {`message ${msg.role}`}>
                             <strong>{msg.role === "user" ? "you" : "AI"}</strong>
+                            {/*Tool execution timeline*/} 
+                            {msg.toolEvents?.map((tool)=>(
+                                <div key= {tool.tool_call_id} className="tool-event">
+                                    <strong>{tool.tool_name}</strong>
+                                    <p>Input: {JSON.stringify(tool.args)}</p>
+                                    <p>Status: {tool.status}</p>
+                                    {tool.status === "completed" && (
+                                        <p>Output: {String(tool.output)}</p>
+                                    )}
+
+                                    {tool.status === "error" && (
+                                        <p className="error">
+                                            {msg.error}
+                                        </p>
+                                    )}
+                                </div>
+                            ))}
+
                             <p>{msg.content}</p>
-                            </div>)
+                            </div>
+                        )
+
                 })}
+
 
                 {loading && <p>Assistant is thinking ...</p>}
             </div>
