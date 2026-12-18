@@ -33,7 +33,7 @@ function ChatWindow(){
                 setMessages(data.messages.map((msg)=>({
                     role: msg.role === "assistant" ? "AI" : msg.role,
                     content: msg.content,
-                    toolEvents: [] 
+                    toolEvents: msg.toolEvents || []
                 })));
             }catch (error){
                 console.error(error)
