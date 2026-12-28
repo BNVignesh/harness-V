@@ -232,3 +232,22 @@ async def save_tool_execution_error(
 
         await db.commit()
 
+async def get_threads():
+    async with aiosqlite.connect(DB_PATH) as db:
+        thread_cursor = await db.execute("""
+            SELECT thread_id, title 
+            FROM threads 
+        """)
+
+        threads = []
+        thread_rows = await thread_cursor.fetchall()
+        for row in thread_rows:
+
+            thread = {}
+            thread["name"] = row[1]
+            thread["id"] = row[0]
+
+            threads.append(thread)
+
+    return threads
+
